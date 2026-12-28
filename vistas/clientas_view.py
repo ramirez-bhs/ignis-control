@@ -78,6 +78,7 @@ def build_clientas_view(page: ft.Page) -> ft.Control:
         modal=True,
         title=titulo_modal,
         content=ft.Container(
+            height= 400,
             width=360,
             content=ft.Column(
                 tight=True,
@@ -349,6 +350,7 @@ def build_clientas_view(page: ft.Page) -> ft.Control:
                 ],
             ),
             ft.TextField(
+                width= 400,
                 hint_text="Buscar por nombre, apellido, apodo o teléfono...",
                 prefix_icon=ft.Icons.SEARCH,
                 border_radius=12,

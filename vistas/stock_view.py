@@ -408,6 +408,7 @@ def build_stock_view(page: ft.Page) -> ft.Control:
                 ],
             ),
             ft.TextField(
+                width= 400,
                 hint_text="Buscar por nombre, marca o clave...",
                 prefix_icon=ft.Icons.SEARCH,
                 border_radius=12,

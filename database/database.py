@@ -1,16 +1,22 @@
+import os
+import shutil
 import sqlite3
 import uuid
 from pathlib import Path
 
-# En móvil, lo ideal es guardarla en la carpeta de la app;
-# para pruebas locales se crea junto al proyecto.
-DB_PATH = Path(__file__).resolve().parent / "ignis_control.db"
+# En Android/móvil usa el almacenamiento persistente de la app;
+# en PC (pruebas locales) se guarda junto a este archivo.
+_data_dir = os.getenv("FLET_APP_STORAGE_DATA")
+DB_PATH = (Path(_data_dir) / "ignis_control.db") if _data_dir else (Path(__file__).resolve().parent / "ignis_control.db")
+DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+
 
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row  # Permite acceder a columnas por nombre
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
+
 
 def init_db():
     with get_connection() as conn:
@@ -73,7 +79,7 @@ def init_db():
         for col in ["apellidos", "apodo", "direccion", "dia_pago"]:
             if col not in columnas_existentes:
                 cursor.execute(f"ALTER TABLE clientas ADD COLUMN {col} TEXT DEFAULT ''")
-                
+
         # Dentro de init_db(), después de la migración de clientas
         cursor.execute("PRAGMA table_info(clientas)")
         columnas_clientas = [row[1] for row in cursor.fetchall()]
@@ -134,6 +140,14 @@ def init_db():
             for marca in marcas_base:
                 cursor.execute("INSERT OR IGNORE INTO marcas (nombre) VALUES (?)", (marca,))
 
+        # 8. Configuración / Plantillas de WhatsApp
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS configuracion (
+                clave TEXT PRIMARY KEY,
+                valor TEXT NOT NULL
+            )
+        """)
+
         # Crear usuaria local por defecto si no existe
         cursor.execute("SELECT id FROM usuarios LIMIT 1")
         if cursor.fetchone() is None:
@@ -142,16 +156,6 @@ def init_db():
                 ("local-user-1", "Mi Negocio")
             )
 
-        conn.commit()
-        
-    # 8. Configuración / Plantillas de WhatsApp
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS configuracion (
-                clave TEXT PRIMARY KEY,
-                valor TEXT NOT NULL
-            )
-        """)
-
         # Plantillas por defecto si no existen
         plantillas_default = {
             "wa_cobro": "Hola {nombre}, te comparto el resumen de tu saldo pendiente de ${saldo} de tus productos. ¡Muchas gracias!",
@@ -159,3 +163,33 @@ def init_db():
         }
         for clave, valor in plantillas_default.items():
             cursor.execute("INSERT OR IGNORE INTO configuracion (clave, valor) VALUES (?, ?)", (clave, valor))
+
+        conn.commit()
+
+
+def exportar_bd(destino: str) -> tuple[bool, str]:
+    """Copia ignis_control.db a la ruta elegida por la usuaria."""
+    try:
+        if not DB_PATH.exists():
+            return False, "No se encontró la base de datos."
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.commit()
+        shutil.copy2(DB_PATH, destino)
+        return True, "Respaldo exportado correctamente."
+    except Exception as ex:
+        return False, f"Error al exportar: {ex}"
+
+
+def importar_bd(origen: str) -> tuple[bool, str]:
+    """Valida y reemplaza ignis_control.db con el respaldo seleccionado."""
+    try:
+        origen_path = Path(origen)
+        if not origen_path.exists():
+            return False, "El archivo seleccionado no existe."
+        with sqlite3.connect(origen_path) as test_conn:
+            test_conn.execute("SELECT name FROM sqlite_master LIMIT 1;")
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(origen_path, DB_PATH)
+        return True, "Respaldo restaurado correctamente."
+    except Exception as ex:
+        return False, f"El archivo no es una BD válida: {ex}"

@@ -1,9 +1,11 @@
 import json
+import ssl
 import urllib.request
+import certifi
 import flet as ft
 
-APP_VERSION = "1.0.0"
-GITHUB_REPO = "ramirez-bhs/ignis-control"  # <-- Cambia esto por tu usuario/repo en GitHub
+APP_VERSION = "1.0.4"  
+GITHUB_REPO = "ramirez-bhs/ignis-control"
 
 def _parse_version(v: str) -> tuple[int, ...]:
     limpia = v.strip().lower().lstrip("v")
@@ -23,10 +25,11 @@ def buscar_actualizacion() -> dict | None:
         headers={"Accept": "application/vnd.github+json", "User-Agent": "IgnisControl"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:
+        ctx = ssl.create_default_context(cafile=certifi.where())
+        with urllib.request.urlopen(req, timeout=8, context=ctx) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        # Sin internet o el repo aún no tiene releases -> la app sigue offline normal
+    except Exception as ex:
+        print(f"[UPDATER ERROR] {ex}")
         return None
 
     tag = data.get("tag_name", "")

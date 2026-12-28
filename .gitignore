@@ -1,5 +1,6 @@
 # Base de datos local de pruebas
 *.db
+database/ignis_control.db
 *.db-journal
 *.sqlite
 

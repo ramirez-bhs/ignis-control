@@ -1,7 +1,11 @@
+import os
+import tempfile
 import urllib.parse
 import flet as ft
 from controladores.resumen_controller import obtener_resumen, obtener_todas_deudoras
 from controladores.clientas_controller import obtener_plantillas_wa
+from database.database import exportar_bd, importar_bd
+
 
 def _tarjeta_kpi(titulo: str, valor: str, subtitulo: str, icono, color_bg, color_txt) -> ft.Control:
     return ft.Container(
@@ -25,11 +29,75 @@ def _tarjeta_kpi(titulo: str, valor: str, subtitulo: str, icono, color_bg, color
         ),
     )
 
+
 def build_resumen_view(page: ft.Page) -> ft.Control:
     datos = obtener_resumen()
 
+    def mostrar_aviso(texto: str, error: bool = False):
+        page.show_dialog(
+            ft.SnackBar(
+                content=ft.Text(texto),
+                bgcolor=ft.Colors.RED_700 if error else ft.Colors.GREEN_700,
+            )
+        )
+
+    async def exportar(e):
+        opciones = dict(
+            dialog_title="Guardar respaldo de Ignis Control",
+            file_name="ignis_control_respaldo.db",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["db"],
+        )
+        if page.platform.is_mobile():
+            with tempfile.TemporaryDirectory() as carpeta:
+                temporal = os.path.join(carpeta, "respaldo.db")
+                ok, msg = exportar_bd(temporal)
+                if ok:
+                    with open(temporal, "rb") as f:
+                        contenido = f.read()
+                    if not await ft.FilePicker().save_file(src_bytes=contenido, **opciones):
+                        return
+                    msg = "Respaldo guardado."
+        else:
+            ruta = await ft.FilePicker().save_file(**opciones)
+            if not ruta:
+                return
+            ok, msg = exportar_bd(ruta)
+        mostrar_aviso(msg, error=not ok)
+
+    async def importar(e):
+        archivos = await ft.FilePicker().pick_files(
+            dialog_title="Seleccionar respaldo .db",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["db"],
+            allow_multiple=False,
+        )
+        if not archivos or not archivos[0].path:
+            return
+        ruta = archivos[0].path
+
+        def confirmar(ev):
+            page.pop_dialog()
+            ok, msg = importar_bd(ruta)
+            if ok:
+                vista.controls = build_resumen_view(page).controls
+                vista.update()
+            mostrar_aviso(msg, error=not ok)
+
+        page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text("¿Reemplazar tus datos?"),
+                content=ft.Text("La información actual se sustituirá por la del respaldo."),
+                actions=[
+                    ft.TextButton("Cancelar", on_click=lambda ev: page.pop_dialog()),
+                    ft.FilledButton("Reemplazar", on_click=confirmar),
+                ],
+            )
+        )
+
     async def enviar_wa_deudora(d: dict):
-        tel = (d.get("telefono") or "").strip()
+        tel = "".join(c for c in (d.get("telefono") or "") if c.isdigit())
         nombre_completo = f"{d['nombre']} {d['apellidos']}".strip()
         saludo_nombre = (d.get("apodo") or "").strip() or d["nombre"].strip().split(" ")[0]
 
@@ -146,7 +214,7 @@ def build_resumen_view(page: ft.Page) -> ft.Control:
                 )
             )
 
-    return ft.Column(
+    vista = ft.Column(
         expand=True,
         scroll=ft.ScrollMode.AUTO,
         spacing=12,
@@ -155,7 +223,7 @@ def build_resumen_view(page: ft.Page) -> ft.Control:
                 spacing=2,
                 controls=[
                     ft.Text("Mi Resumen", size=24, weight=ft.FontWeight.BOLD),
-                    ft.Text("Tu balance en tiempo real, sin jerga contable.", size=12, color=ft.Colors.GREY_700),
+                    ft.Text("Tu balance en tiempo real.", size=12, color=ft.Colors.GREY_700),
                 ],
             ),
             ft.Row(
@@ -251,6 +319,40 @@ def build_resumen_view(page: ft.Page) -> ft.Control:
                     ),
                 )
             ),
+            ft.Card(
+                content=ft.Container(
+                    padding=12,
+                    content=ft.Column(
+                        spacing=8,
+                        controls=[
+                            ft.Text("Respaldo de datos", size=14, weight=ft.FontWeight.BOLD),
+                            ft.Text(
+                                "Guarda una copia de tu información o recupérala si reinstalas la app.",
+                                size=12,
+                                color=ft.Colors.GREY_700,
+                            ),
+                            ft.Row(
+                                spacing=8,
+                                controls=[
+                                    ft.OutlinedButton(
+                                        "Exportar BD",
+                                        icon=ft.Icons.BACKUP_OUTLINED,
+                                        expand=True,
+                                        on_click=exportar,
+                                    ),
+                                    ft.OutlinedButton(
+                                        "Importar BD",
+                                        icon=ft.Icons.RESTORE_OUTLINED,
+                                        expand=True,
+                                        on_click=importar,
+                                    ),
+                                ],
+                            ),
+                        ],
+                    ),
+                )
+            ),
             ft.Container(height=16),
         ],
     )
+    return vista
