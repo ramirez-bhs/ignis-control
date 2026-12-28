@@ -393,7 +393,7 @@ def build_stock_view(page: ft.Page) -> ft.Control:
             ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
-                    ft.Text("Mi Stock", size=24, weight=ft.FontWeight.BOLD),
+                    ft.Text("Mi Inventario", size=24, weight=ft.FontWeight.BOLD),
                     ft.Row(
                         spacing=4,
                         controls=[

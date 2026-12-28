@@ -22,23 +22,24 @@ def main(page: ft.Page):
 
     def cambiar_vista(indice: int):
         if indice == 0:
-            contenido.content = build_stock_view(page)
+                    contenido.content = build_resumen_view(page)
         elif indice == 1:
             contenido.content = build_ventas_view(page)
         elif indice == 2:
             contenido.content = build_clientas_view(page)
         elif indice == 3:
-            contenido.content = build_resumen_view(page)
+            contenido.content = build_stock_view(page)
+        
         page.update()
 
     page.navigation_bar = ft.NavigationBar(
         selected_index=0,
         on_change=lambda e: cambiar_vista(e.control.selected_index),
         destinations=[
-            ft.NavigationBarDestination(icon=ft.Icons.INVENTORY_2_OUTLINED, selected_icon=ft.Icons.INVENTORY_2, label="Stock"),
+            ft.NavigationBarDestination(icon=ft.Icons.BAR_CHART_OUTLINED, selected_icon=ft.Icons.BAR_CHART, label="Resumen"),
             ft.NavigationBarDestination(icon=ft.Icons.POINT_OF_SALE_OUTLINED, selected_icon=ft.Icons.POINT_OF_SALE, label="Vender"),
             ft.NavigationBarDestination(icon=ft.Icons.PEOPLE_OUTLINE, selected_icon=ft.Icons.PEOPLE, label="Clientas"),
-            ft.NavigationBarDestination(icon=ft.Icons.BAR_CHART_OUTLINED, selected_icon=ft.Icons.BAR_CHART, label="Resumen"),
+            ft.NavigationBarDestination(icon=ft.Icons.INVENTORY_2_OUTLINED, selected_icon=ft.Icons.INVENTORY_2, label="Stock"),            
         ],
     )
 

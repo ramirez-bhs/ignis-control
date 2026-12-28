@@ -120,3 +120,55 @@ def obtener_ventas(filtro_estado: str | None = None):
             item["saldo_restante"] = max(0.0, item["total_venta"] - item["total_abonado"])
             resultados.append(item)
         return resultados
+
+def obtener_detalle_ventas_clienta(clienta_id: str | None):
+    """Devuelve todas las ventas de una clienta con sus productos, marcas y abonos."""
+    with get_connection() as conn:
+        cursor = conn.cursor()
+
+        if clienta_id:
+            cursor.execute("""
+                SELECT v.*, COALESCE((SELECT SUM(a.monto) FROM abonos a WHERE a.venta_id = v.id), 0) AS total_abonado
+                FROM ventas v
+                WHERE v.user_id = ? AND v.clienta_id = ?
+                ORDER BY v.fecha DESC
+            """, (DEFAULT_USER_ID, clienta_id))
+        else:
+            cursor.execute("""
+                SELECT v.*, 0 AS total_abonado
+                FROM ventas v
+                WHERE v.user_id = ? AND v.clienta_id IS NULL
+                ORDER BY v.fecha DESC
+            """, (DEFAULT_USER_ID,))
+
+        ventas = []
+        for row in cursor.fetchall():
+            v = dict(row)
+            v["saldo_restante"] = max(0.0, v["total_venta"] - v["total_abonado"])
+
+            # Productos y marcas de esta venta
+            cursor.execute("""
+                SELECT
+                    d.cantidad,
+                    d.precio_unitario,
+                    COALESCE(p.nombre, 'Producto eliminado') AS producto_nombre,
+                    COALESCE(m.nombre, 'Sin marca') AS marca_nombre
+                FROM venta_detalle d
+                LEFT JOIN productos p ON d.producto_id = p.id
+                LEFT JOIN marcas m ON p.marca_id = m.id
+                WHERE d.venta_id = ?
+            """, (v["id"],))
+            v["items"] = [dict(r) for r in cursor.fetchall()]
+
+            # Abonos registrados en esta venta
+            cursor.execute("""
+                SELECT monto, fecha
+                FROM abonos
+                WHERE venta_id = ?
+                ORDER BY fecha DESC
+            """, (v["id"],))
+            v["abonos"] = [dict(r) for r in cursor.fetchall()]
+
+            ventas.append(v)
+
+        return ventas

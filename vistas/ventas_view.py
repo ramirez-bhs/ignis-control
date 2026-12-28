@@ -3,10 +3,12 @@ from controladores.ventas_controller import (
     obtener_ventas,
     registrar_venta,
     registrar_abono,
+    obtener_detalle_ventas_clienta,
 )
 from controladores.clientas_controller import obtener_clientas
 from controladores.productos_controller import obtener_productos
 from componentes.loader import mostrar_cargando, ocultar_cargando
+
 
 def build_ventas_view(page: ft.Page) -> ft.Control:
     estado = {"filtro": "pendiente", "carrito": []}
@@ -14,9 +16,35 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
     fila_filtros = ft.Row(spacing=6)
 
     # --- Modal Registrar Nueva Venta ---
-    dd_clienta = ft.Dropdown(label="Clienta *")
-    dd_producto = ft.Dropdown(label="Producto", expand=True)
-    txt_cantidad = ft.TextField(label="Cant.", value="1", width=70, keyboard_type=ft.KeyboardType.NUMBER, dense=True)
+    txt_buscar_clienta = ft.TextField(
+        label="Buscar clienta (nombre o teléfono)",
+        hint_text="Ej. Lupita, 222123...",
+        prefix_icon=ft.Icons.PERSON_SEARCH,
+        dense=True,
+    )
+    dd_clienta = ft.Dropdown(label="Clienta *", dense=True)
+
+    dd_marca = ft.Dropdown(label="1. Elige una marca", dense=True)
+    txt_buscar_prod = ft.TextField(
+        label="2. Buscar SKU o nombre (de esta marca)",
+        hint_text="Ej. 1234, labial...",
+        prefix_icon=ft.Icons.SEARCH,
+        dense=True,
+        disabled=True,
+    )
+    dd_producto = ft.Dropdown(
+        label="3. Producto",
+        expand=True,
+        dense=True,
+        disabled=True,
+    )
+    txt_cantidad = ft.TextField(
+        label="Cant.",
+        value="1",
+        width=65,
+        keyboard_type=ft.KeyboardType.NUMBER,
+        dense=True,
+    )
     txt_abono_inicial = ft.TextField(
         label="Enganche / Abono inicial ($)",
         value="0",
@@ -28,7 +56,85 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
     lbl_total_carrito = ft.Text("Total: $0.00", size=16, weight=ft.FontWeight.BOLD)
     lbl_error_venta = ft.Text("", color=ft.Colors.RED_600, size=12)
 
-    productos_cache = {}
+    todas_clientas: list[dict] = []
+    todos_productos: list[dict] = []
+    productos_cache: dict[str, dict] = {}
+
+    def _obtener_nombre_marca(p: dict) -> str:
+        return (p.get("marca_nombre") or p.get("marca") or "Sin marca").strip() or "Sin marca"
+
+    def filtrar_clientas_dropdown(e=None):
+        texto = (txt_buscar_clienta.value or "").strip().lower()
+        filtradas = []
+        for c in todas_clientas:
+            if not texto:
+                filtradas.append(c)
+                continue
+            nombre_c = (c.get("nombre_completo") or c.get("nombre") or "").lower()
+            apodo_c = (c.get("apodo") or "").lower()
+            tel_c = str(c.get("telefono") or "").lower()
+            if texto in nombre_c or texto in apodo_c or texto in tel_c:
+                filtradas.append(c)
+
+        opciones = [ft.dropdown.Option(key="mostrador", text="Venta mostrador (sin clienta)")]
+        for c in filtradas:
+            tel_txt = f" • {c['telefono']}" if c.get("telefono") else ""
+            opciones.append(ft.dropdown.Option(key=c["id"], text=f"{c['nombre_completo']}{tel_txt}"))
+
+        dd_clienta.options = opciones
+        dd_clienta.value = filtradas[0]["id"] if filtradas else "mostrador"
+        if e is not None:
+            page.update()
+
+    txt_buscar_clienta.on_change = filtrar_clientas_dropdown
+
+    def filtrar_productos_dropdown(e=None):
+        marca_sel = dd_marca.value
+        if not marca_sel:
+            txt_buscar_prod.disabled = True
+            dd_producto.disabled = True
+            dd_producto.options = []
+            dd_producto.value = None
+            if e is not None:
+                page.update()
+            return
+
+        txt_buscar_prod.disabled = False
+        dd_producto.disabled = False
+        texto = (txt_buscar_prod.value or "").strip().lower()
+
+        filtrados = []
+        for p in todos_productos:
+            if _obtener_nombre_marca(p) != marca_sel:
+                continue
+            if texto:
+                nombre_p = (p.get("nombre") or "").lower()
+                sku_p = str(p.get("clave_sku") or p.get("sku") or "").lower()
+                if texto not in nombre_p and texto not in sku_p:
+                    continue
+            filtrados.append(p)
+
+        dd_producto.options = []
+        for p in filtrados:
+            sku = str(p.get("clave_sku") or p.get("sku") or "").strip()
+            prefijo_sku = f"[{sku}] " if sku else ""
+            dd_producto.options.append(
+                ft.dropdown.Option(
+                    key=p["id"],
+                    text=f"{prefijo_sku}{p['nombre']} (${p['precio_venta']:.0f} • {p['stock']} disp.)",
+                )
+            )
+
+        dd_producto.value = filtrados[0]["id"] if filtrados else None
+        if e is not None:
+            page.update()
+
+    def al_cambiar_marca(e):
+        txt_buscar_prod.value = ""
+        filtrar_productos_dropdown(e)
+
+    dd_marca.on_select = al_cambiar_marca
+    txt_buscar_prod.on_change = filtrar_productos_dropdown
 
     def actualizar_ui_carrito():
         lista_carrito.controls.clear()
@@ -108,13 +214,18 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
         modal=True,
         title=ft.Text("Nueva venta"),
         content=ft.Container(
+            height=520,
             width=360,
             content=ft.Column(
                 tight=True,
                 scroll=ft.ScrollMode.AUTO,
                 spacing=10,
                 controls=[
+                    txt_buscar_clienta,
                     dd_clienta,
+                    ft.Divider(height=1),
+                    dd_marca,
+                    txt_buscar_prod,
                     ft.Row(
                         spacing=6,
                         controls=[
@@ -147,30 +258,30 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
         lbl_error_venta.value = ""
         txt_abono_inicial.value = "0"
         txt_notas.value = ""
+        txt_buscar_clienta.value = ""
+        txt_buscar_prod.value = ""
 
-        # Cargar clientas frescas
-        clientas = obtener_clientas()
-        dd_clienta.options = [ft.dropdown.Option(key="mostrador", text="Venta mostrador (sin clienta)")] + [
-            ft.dropdown.Option(key=c["id"], text=c["nombre_completo"]) for c in clientas
-        ]
-        dd_clienta.value = clientas[0]["id"] if clientas else "mostrador"
+        todas_clientas.clear()
+        todas_clientas.extend(obtener_clientas())
+        filtrar_clientas_dropdown()
 
-        # Cargar productos con stock
-        productos = obtener_productos()
+        todos_productos.clear()
         productos_cache.clear()
-        dd_producto.options = []
+        productos = obtener_productos()
+        marcas_unicas = sorted({_obtener_nombre_marca(p) for p in productos})
         for p in productos:
+            todos_productos.append(p)
             productos_cache[p["id"]] = p
-            dd_producto.options.append(
-                ft.dropdown.Option(key=p["id"], text=f"{p['nombre']} (${p['precio_venta']:.0f} • {p['stock']} disp.)")
-            )
-        dd_producto.value = productos[0]["id"] if productos else None
 
+        dd_marca.options = [ft.dropdown.Option(key=m, text=m) for m in marcas_unicas]
+        dd_marca.value = None
+
+        filtrar_productos_dropdown()
         actualizar_ui_carrito()
         page.show_dialog(dialogo_nueva_venta)
 
     # --- Modal Registrar Abono ---
-    def abrir_modal_abono(venta: dict):
+    def abrir_modal_abono(venta: dict, nombre_clienta: str):
         restante = venta["saldo_restante"]
         txt_monto = ft.TextField(
             label="Monto del abono ($)",
@@ -209,7 +320,7 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
                     tight=True,
                     spacing=10,
                     controls=[
-                        ft.Text(f"Clienta: {venta['clienta_nombre']}", weight=ft.FontWeight.W_500),
+                        ft.Text(f"Clienta: {nombre_clienta}", weight=ft.FontWeight.W_500),
                         ft.Text(f"Saldo restante: ${restante:.2f}", color=ft.Colors.ORANGE_800, weight=ft.FontWeight.BOLD),
                         txt_monto,
                         dd_metodo,
@@ -222,25 +333,144 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
             )
         )
 
-    # --- Tarjetas de Ventas ---
-    def crear_tarjeta_venta(v: dict) -> ft.Control:
-        es_pagada = v["estado"] == "pagada"
-        color_bg = ft.Colors.GREEN_50 if es_pagada else ft.Colors.ORANGE_50
-        color_txt = ft.Colors.GREEN_800 if es_pagada else ft.Colors.ORANGE_900
-        etiqueta = "Pagada" if es_pagada else f"Resta ${v['saldo_restante']:.2f}"
+    # --- Modal Detalle / Estado de Cuenta por Clienta ---
+    def abrir_detalle_clienta(grupo: dict):
+        clienta_id = grupo["clienta_id"]
+        nombre = grupo["clienta_nombre"]
+        detalle = obtener_detalle_ventas_clienta(clienta_id)
+
+        bloques = []
+        for v in detalle:
+            es_pagada = v["estado"] == "pagada"
+            color_bg = ft.Colors.GREEN_50 if es_pagada else ft.Colors.ORANGE_50
+            color_txt = ft.Colors.GREEN_800 if es_pagada else ft.Colors.ORANGE_900
+            fecha_corta = (v.get("fecha") or "")[:10]
+
+            items_ui = []
+            for it in v["items"]:
+                sub = it["cantidad"] * it["precio_unitario"]
+                items_ui.append(
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        controls=[
+                            ft.Text(
+                                f"[{it['marca_nombre']}] {it['cantidad']}x {it['producto_nombre']}",
+                                size=12,
+                                expand=True,
+                            ),
+                            ft.Text(f"${sub:.2f}", size=12, weight=ft.FontWeight.W_600),
+                        ],
+                    )
+                )
+
+            abonos_ui = []
+            if v["abonos"]:
+                abonos_ui.append(ft.Text("Abonos:", size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.GREY_700))
+                for ab in v["abonos"]:
+                    f_ab = (ab.get("fecha") or "")[:10]
+                    abonos_ui.append(
+                        ft.Text(f"• {f_ab}: ${ab['monto']:.2f}", size=11, color=ft.Colors.GREEN_800)
+                    )
+
+            btn_abonar = (
+                [
+                    ft.FilledButton(
+                        "+ Abono",
+                        on_click=lambda e, venta=v, n=nombre: (
+                            page.pop_dialog(),
+                            abrir_modal_abono(venta, n),
+                        ),
+                    )
+                ]
+                if not es_pagada and clienta_id
+                else []
+            )
+
+            bloques.append(
+                ft.Container(
+                    padding=10,
+                    border_radius=10,
+                    bgcolor=ft.Colors.GREY_100,
+                    content=ft.Column(
+                        spacing=4,
+                        controls=[
+                            ft.Row(
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                controls=[
+                                    ft.Text(f"Venta {fecha_corta}", size=13, weight=ft.FontWeight.BOLD),
+                                    ft.Container(
+                                        padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                                        border_radius=8,
+                                        bgcolor=color_bg,
+                                        content=ft.Text(
+                                            "Pagada" if es_pagada else f"Resta ${v['saldo_restante']:.2f}",
+                                            size=11,
+                                            weight=ft.FontWeight.BOLD,
+                                            color=color_txt,
+                                        ),
+                                    ),
+                                ],
+                            ),
+                            *items_ui,
+                            ft.Divider(height=1),
+                            ft.Row(
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                controls=[
+                                    ft.Text(
+                                        f"Total: ${v['total_venta']:.2f}  •  Abonado: ${v['total_abonado']:.2f}",
+                                        size=11,
+                                        color=ft.Colors.GREY_700,
+                                    ),
+                                    *btn_abonar,
+                                ],
+                            ),
+                            *abonos_ui,
+                        ],
+                    ),
+                )
+            )
+
+        page.show_dialog(
+            ft.AlertDialog(
+                modal=True,
+                title=ft.Text(nombre),
+                content=ft.Container(
+                    width=380,
+                    height=440,
+                    content=ft.Column(
+                        scroll=ft.ScrollMode.AUTO,
+                        spacing=8,
+                        controls=bloques if bloques else [ft.Text("Sin compras registradas.")],
+                    ),
+                ),
+                actions=[
+                    ft.FilledButton("Cerrar", on_click=lambda e: page.pop_dialog()),
+                ],
+            )
+        )
+
+    # --- Tarjetas agrupadas por clienta ---
+    def crear_tarjeta_grupo(g: dict) -> ft.Control:
+        debe = g["saldo_restante"] > 0
+        color_bg = ft.Colors.ORANGE_50 if debe else ft.Colors.GREEN_50
+        color_txt = ft.Colors.ORANGE_900 if debe else ft.Colors.GREEN_800
+        etiqueta = f"Resta ${g['saldo_restante']:.2f}" if debe else "Pagada"
+        num_compras = f"{g['num_ventas']} compra{'s' if g['num_ventas'] != 1 else ''}"
 
         acciones = []
-        if not es_pagada:
+        if debe and g["clienta_id"] and g["primera_pendiente"]:
             acciones.append(
                 ft.FilledButton(
                     "+ Abono",
-                    on_click=lambda e, venta=v: abrir_modal_abono(venta),
+                    on_click=lambda e, venta=g["primera_pendiente"], n=g["clienta_nombre"]: abrir_modal_abono(venta, n),
                 )
             )
 
         return ft.Card(
             content=ft.Container(
                 padding=12,
+                ink=True,
+                on_click=lambda e, grp=g: abrir_detalle_clienta(grp),
                 content=ft.Row(
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -249,13 +479,23 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
                             expand=True,
                             spacing=3,
                             controls=[
-                                ft.Text(v["clienta_nombre"].strip(), size=15, weight=ft.FontWeight.BOLD),
-                                ft.Text(f"Total: ${v['total_venta']:.2f}  •  Abonado: ${v['total_abonado']:.2f}", size=12, color=ft.Colors.GREY_700),
-                                ft.Container(
-                                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
-                                    border_radius=8,
-                                    bgcolor=color_bg,
-                                    content=ft.Text(etiqueta, size=11, weight=ft.FontWeight.BOLD, color=color_txt),
+                                ft.Text(g["clienta_nombre"], size=15, weight=ft.FontWeight.BOLD),
+                                ft.Text(
+                                    f"{num_compras}  •  Total: ${g['total_venta']:.2f}  •  Abonado: ${g['total_abonado']:.2f}",
+                                    size=12,
+                                    color=ft.Colors.GREY_700,
+                                ),
+                                ft.Row(
+                                    spacing=8,
+                                    controls=[
+                                        ft.Container(
+                                            padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                                            border_radius=8,
+                                            bgcolor=color_bg,
+                                            content=ft.Text(etiqueta, size=11, weight=ft.FontWeight.BOLD, color=color_txt),
+                                        ),
+                                        ft.Text("Toca para ver detalle", size=11, color=ft.Colors.BLUE_700),
+                                    ],
                                 ),
                             ],
                         ),
@@ -285,9 +525,33 @@ def build_ventas_view(page: ft.Page) -> ft.Control:
                     ),
                 )
             )
-        else:
-            for v in ventas:
-                lista_ventas.controls.append(crear_tarjeta_venta(v))
+            page.update()
+            return
+
+        # Agrupar ventas por clienta
+        grupos: dict[str, dict] = {}
+        for v in ventas:
+            key = v["clienta_id"] or "mostrador"
+            if key not in grupos:
+                grupos[key] = {
+                    "clienta_id": v["clienta_id"],
+                    "clienta_nombre": (v["clienta_nombre"] or "Venta mostrador").strip(),
+                    "total_venta": 0.0,
+                    "total_abonado": 0.0,
+                    "saldo_restante": 0.0,
+                    "num_ventas": 0,
+                    "primera_pendiente": None,
+                }
+            g = grupos[key]
+            g["total_venta"] += v["total_venta"]
+            g["total_abonado"] += v["total_abonado"]
+            g["saldo_restante"] += v["saldo_restante"]
+            g["num_ventas"] += 1
+            if v["estado"] == "pendiente" and g["primera_pendiente"] is None:
+                g["primera_pendiente"] = v
+
+        for g in grupos.values():
+            lista_ventas.controls.append(crear_tarjeta_grupo(g))
         page.update()
 
     def seleccionar_filtro(nuevo_filtro: str):

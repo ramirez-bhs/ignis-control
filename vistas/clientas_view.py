@@ -10,6 +10,7 @@ from controladores.clientas_controller import (
 )
 from componentes.loader import mostrar_cargando, ocultar_cargando
 
+
 def build_clientas_view(page: ft.Page) -> ft.Control:
     estado = {"busqueda": "", "editando_id": None}
     lista_clientas = ft.ListView(expand=True, spacing=8, padding=ft.Padding.only(bottom=80))
@@ -78,7 +79,7 @@ def build_clientas_view(page: ft.Page) -> ft.Control:
         modal=True,
         title=titulo_modal,
         content=ft.Container(
-            height= 400,
+            height=480,
             width=360,
             content=ft.Column(
                 tight=True,
@@ -103,20 +104,61 @@ def build_clientas_view(page: ft.Page) -> ft.Control:
     )
 
     # --- Modal para personalizar mensajes de WhatsApp ---
+    DEFAULT_WA_COBRO = "Hola {nombre}, te comparto el resumen de tu saldo pendiente de ${saldo} de tus productos. ¡Muchas gracias!"
+    DEFAULT_WA_SALUDO = "¡Hola {nombre}! Te saludo para compartirte novedades y catálogos de la temporada."
+
     txt_wa_cobro = ft.TextField(
         label="Mensaje de cobro (con saldo pendiente)",
         multiline=True,
         min_lines=3,
         max_lines=5,
-        helper="Usa {nombre} (apodo o 1er nombre), {nombre_completo} y {saldo}.",
     )
+    lbl_preview_cobro = ft.Text("", size=12, color=ft.Colors.GREEN_900)
+
     txt_wa_saludo = ft.TextField(
         label="Mensaje de saludo / catálogo",
         multiline=True,
         min_lines=3,
         max_lines=5,
-        helper="Usa {nombre} o {nombre_completo}.",
     )
+    lbl_preview_saludo = ft.Text("", size=12, color=ft.Colors.GREEN_900)
+
+    def actualizar_previews(e=None):
+        cobro = txt_wa_cobro.value or ""
+        lbl_preview_cobro.value = (
+            cobro
+            .replace("{nombre}", "Lupita")
+            .replace("{nombre_completo}", "María Guadalupe Hernández")
+            .replace("{saldo}", "350.00")
+        ) or "Escribe tu mensaje arriba..."
+
+        saludo = txt_wa_saludo.value or ""
+        lbl_preview_saludo.value = (
+            saludo
+            .replace("{nombre}", "Lupita")
+            .replace("{nombre_completo}", "María Guadalupe Hernández")
+        ) or "Escribe tu mensaje arriba..."
+        page.update()
+
+    txt_wa_cobro.on_change = actualizar_previews
+    txt_wa_saludo.on_change = actualizar_previews
+
+    def insertar_variable(campo: ft.TextField, variable: str):
+        actual = campo.value or ""
+        separador = "" if (not actual or actual.endswith((" ", "\n", "$"))) else " "
+        campo.value = f"{actual}{separador}{variable}"
+        actualizar_previews()
+
+    def _chip_variable(texto: str, variable: str, campo: ft.TextField):
+        return ft.Chip(
+            label=ft.Text(texto, size=11),
+            on_click=lambda e: insertar_variable(campo, variable),
+        )
+
+    def restaurar_defaults(e):
+        txt_wa_cobro.value = DEFAULT_WA_COBRO
+        txt_wa_saludo.value = DEFAULT_WA_SALUDO
+        actualizar_previews()
 
     def guardar_config_wa(e):
         page.pop_dialog()
@@ -131,17 +173,68 @@ def build_clientas_view(page: ft.Page) -> ft.Control:
         title=ft.Text("Mensajes de WhatsApp"),
         content=ft.Container(
             width=360,
+            height=460,
             content=ft.Column(
                 tight=True,
-                spacing=12,
+                scroll=ft.ScrollMode.AUTO,
+                spacing=10,
                 controls=[
                     ft.Text(
-                        "Personaliza cómo le escribes a tus clientas. {nombre} usa su apodo o primer nombre para un trato cercano.",
+                        "Toca los botones para agregar el nombre o el saldo automáticamente:",
                         size=12,
                         color=ft.Colors.GREY_700,
                     ),
                     txt_wa_cobro,
+                    ft.Row(
+                        wrap=True,
+                        spacing=6,
+                        run_spacing=6,
+                        controls=[
+                            _chip_variable("+ Apodo / Nombre", "{nombre}", txt_wa_cobro),
+                            _chip_variable("+ Nombre completo", "{nombre_completo}", txt_wa_cobro),
+                            _chip_variable("+ Saldo", "${saldo}", txt_wa_cobro),
+                        ],
+                    ),
+                    ft.Container(
+                        padding=10,
+                        border_radius=10,
+                        bgcolor=ft.Colors.GREEN_50,
+                        content=ft.Column(
+                            spacing=2,
+                            controls=[
+                                ft.Text("Así le llegará (ejemplo):", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_800),
+                                lbl_preview_cobro,
+                            ],
+                        ),
+                    ),
+                    ft.Divider(),
                     txt_wa_saludo,
+                    ft.Row(
+                        wrap=True,
+                        spacing=6,
+                        run_spacing=6,
+                        controls=[
+                            _chip_variable("+ Apodo / Nombre", "{nombre}", txt_wa_saludo),
+                            _chip_variable("+ Nombre completo", "{nombre_completo}", txt_wa_saludo),
+                        ],
+                    ),
+                    ft.Container(
+                        padding=10,
+                        border_radius=10,
+                        bgcolor=ft.Colors.GREEN_50,
+                        content=ft.Column(
+                            spacing=2,
+                            controls=[
+                                ft.Text("Así le llegará (ejemplo):", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.GREEN_800),
+                                lbl_preview_saludo,
+                            ],
+                        ),
+                    ),
+                    ft.TextButton(
+                        "Restaurar mensajes originales",
+                        icon=ft.Icons.RESTORE,
+                        on_click=restaurar_defaults,
+                    ),
                 ],
             ),
         ),
@@ -155,6 +248,7 @@ def build_clientas_view(page: ft.Page) -> ft.Control:
         plantillas = obtener_plantillas_wa()
         txt_wa_cobro.value = plantillas["wa_cobro"]
         txt_wa_saludo.value = plantillas["wa_saludo"]
+        actualizar_previews()
         page.show_dialog(dialogo_wa_config)
 
     def abrir_nueva(e=None):
@@ -350,7 +444,7 @@ def build_clientas_view(page: ft.Page) -> ft.Control:
                 ],
             ),
             ft.TextField(
-                width= 400,
+                width=400,
                 hint_text="Buscar por nombre, apellido, apodo o teléfono...",
                 prefix_icon=ft.Icons.SEARCH,
                 border_radius=12,
