@@ -1,0 +1,12 @@
+[project]
+name = "ignis-control"
+version = "1.0.0"
+description = "Control de inventario, ventas y clientas offline-first."
+requires-python = ">=3.11"
+dependencies = [
+    "flet",
+]
+
+[tool.flet]
+org = "com.igniscontrol"
+product = "Ignis Control"

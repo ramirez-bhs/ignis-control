@@ -1,0 +1,161 @@
+import sqlite3
+import uuid
+from pathlib import Path
+
+# En móvil, lo ideal es guardarla en la carpeta de la app;
+# para pruebas locales se crea junto al proyecto.
+DB_PATH = Path(__file__).resolve().parent / "ignis_control.db"
+
+def get_connection():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row  # Permite acceder a columnas por nombre
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+def init_db():
+    with get_connection() as conn:
+        cursor = conn.cursor()
+
+        # 1. Usuarias
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS usuarios (
+                id TEXT PRIMARY KEY,
+                nombre TEXT NOT NULL,
+                telefono TEXT,
+                lider_id TEXT NULL,
+                creado_en TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # 2. Marcas
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS marcas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                nombre TEXT NOT NULL UNIQUE
+            )
+        """)
+
+        # 3. Productos / Mi Stock
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS productos (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                marca_id INTEGER,
+                clave_sku TEXT,
+                nombre TEXT NOT NULL,
+                costo REAL NOT NULL,
+                precio_venta REAL NOT NULL,
+                stock INTEGER DEFAULT 0,
+                foto_path TEXT,
+                activo INTEGER DEFAULT 1,
+                FOREIGN KEY (marca_id) REFERENCES marcas(id)
+            )
+        """)
+
+        # 4. Clientas
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS clientas (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                nombre TEXT NOT NULL,
+                apellidos TEXT DEFAULT '',
+                apodo TEXT DEFAULT '',
+                telefono TEXT,
+                direccion TEXT DEFAULT '',
+                dia_pago TEXT DEFAULT '',
+                notas TEXT
+            )
+        """)
+
+        # Migración automática si la tabla ya existía sin las nuevas columnas
+        cursor.execute("PRAGMA table_info(clientas)")
+        columnas_existentes = [row[1] for row in cursor.fetchall()]
+        for col in ["apellidos", "apodo", "direccion", "dia_pago"]:
+            if col not in columnas_existentes:
+                cursor.execute(f"ALTER TABLE clientas ADD COLUMN {col} TEXT DEFAULT ''")
+                
+        # Dentro de init_db(), después de la migración de clientas
+        cursor.execute("PRAGMA table_info(clientas)")
+        columnas_clientas = [row[1] for row in cursor.fetchall()]
+        if "activo" not in columnas_clientas:
+            cursor.execute("ALTER TABLE clientas ADD COLUMN activo INTEGER DEFAULT 1")
+
+        # 5. Ventas
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS ventas (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                clienta_id TEXT,
+                total_venta REAL NOT NULL,
+                total_costo REAL NOT NULL,
+                estado TEXT NOT NULL,
+                fecha TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (clienta_id) REFERENCES clientas(id)
+            )
+        """)
+        # Migración automática si la tabla ventas ya existía sin la columna 'notas'
+        cursor.execute("PRAGMA table_info(ventas)")
+        columnas_ventas = [row[1] for row in cursor.fetchall()]
+        if "notas" not in columnas_ventas:
+            cursor.execute("ALTER TABLE ventas ADD COLUMN notas TEXT DEFAULT ''")
+
+        # 6. Detalle de Venta
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS venta_detalle (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                venta_id TEXT NOT NULL,
+                producto_id TEXT NOT NULL,
+                cantidad INTEGER NOT NULL,
+                precio_unitario REAL NOT NULL,
+                costo_unitario REAL NOT NULL,
+                FOREIGN KEY (venta_id) REFERENCES ventas(id),
+                FOREIGN KEY (producto_id) REFERENCES productos(id)
+            )
+        """)
+
+        # 7. Abonos
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS abonos (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                venta_id TEXT NOT NULL,
+                clienta_id TEXT NOT NULL,
+                monto REAL NOT NULL,
+                fecha TEXT DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (venta_id) REFERENCES ventas(id),
+                FOREIGN KEY (clienta_id) REFERENCES clientas(id)
+            )
+        """)
+
+        # Precargar marcas principales SOLO si la tabla está vacía (primera vez)
+        cursor.execute("SELECT COUNT(*) FROM marcas")
+        if cursor.fetchone()[0] == 0:
+            marcas_base = ["Jafra", "Avon", "Betterware", "Tupperware", "Stanhome", "Otra"]
+            for marca in marcas_base:
+                cursor.execute("INSERT OR IGNORE INTO marcas (nombre) VALUES (?)", (marca,))
+
+        # Crear usuaria local por defecto si no existe
+        cursor.execute("SELECT id FROM usuarios LIMIT 1")
+        if cursor.fetchone() is None:
+            cursor.execute(
+                "INSERT INTO usuarios (id, nombre) VALUES (?, ?)",
+                ("local-user-1", "Mi Negocio")
+            )
+
+        conn.commit()
+        
+    # 8. Configuración / Plantillas de WhatsApp
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS configuracion (
+                clave TEXT PRIMARY KEY,
+                valor TEXT NOT NULL
+            )
+        """)
+
+        # Plantillas por defecto si no existen
+        plantillas_default = {
+            "wa_cobro": "Hola {nombre}, te comparto el resumen de tu saldo pendiente de ${saldo} de tus productos. ¡Muchas gracias!",
+            "wa_saludo": "¡Hola {nombre}! Te saludo para compartirte novedades y catálogos de la temporada."
+        }
+        for clave, valor in plantillas_default.items():
+            cursor.execute("INSERT OR IGNORE INTO configuracion (clave, valor) VALUES (?, ?)", (clave, valor))

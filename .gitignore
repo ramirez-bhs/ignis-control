@@ -1,0 +1,19 @@
+# Base de datos local de pruebas
+*.db
+*.db-journal
+*.sqlite
+
+# Compilación de Flet / Flutter
+build/
+.dart_tool/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Sistema / IDE
+.DS_Store
+.vscode/
+.idea/
